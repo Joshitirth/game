@@ -1,0 +1,21 @@
+name: Build game
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get project code
+        uses: actions/checkout@v4
+
+      - name: Check Python syntax
+        run: python -m py_compile app.py
+
+      - name: Build Docker image
+        run: docker build -t lane-rush .
