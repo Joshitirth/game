@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Lane Rush</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101820; color: #f4f7fb; font-family: system-ui, sans-serif; }
+    .game { width: min(94vw, 440px); text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 1.65rem; letter-spacing: .08em; }
+    .hud { display: flex; justify-content: space-between; margin: 0 auto 10px; padding: 0 5px; font-weight: 700; color: #cbd5df; }
+    .hud strong { color: #fff; }
+    .stage { position: relative; overflow: hidden; border: 3px solid #3c4a56; border-radius: 14px; box-shadow: 0 16px 45px #0008; background: #555; }
+    canvas { width: 100%; height: min(68vh, 650px); min-height: 420px; display: block; touch-action: none; }
+    .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: #0d1722b8; }
+    .panel { max-width: 300px; }
+    .panel h2 { margin: 0 0 8px; font-size: 2rem; }
+    .panel p { margin: 0 0 18px; color: #d2dce5; line-height: 1.5; }
+    button { border: 0; border-radius: 10px; padding: 12px 22px; color: #10202b; background: #7cf0b3; font: inherit; font-weight: 800; cursor: pointer; }
+    button:active { transform: scale(.97); }
+    .controls { display: flex; justify-content: center; gap: 18px; margin-top: 12px; }
+    .controls button { width: 76px; font-size: 1.25rem; touch-action: none; }
+    .hint { margin: 8px 0 0; color: #98a6b3; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <main class="game">
+    <h1>🏁 LANE RUSH</h1>
+    <div class="hud"><span>Score: <strong id="score">0</strong></span><span>Best: <strong id="best">0</strong></span></div>
+    <div class="stage">
+      <canvas id="road" aria-label="Car racing game"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel"><h2 id="title">Ready?</h2><p id="message">Dodge the traffic and see how far you can drive.</p><button id="start">Start race</button></div>
+      </div>
+    </div>
+    <div class="controls"><button id="left" aria-label="Move left">◀</button><button id="right" aria-label="Move right">▶</button></div>
+    <p class="hint">Use ← → or A / D · On mobile, use the buttons</p>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector('#road'), ctx = canvas.getContext('2d');
+      const overlay = document.querySelector('#overlay'), scoreEl = document.querySelector('#score'), bestEl = document.querySelector('#best');
+      const lanes = 3, player = { lane: 1 }, traffic = [];
+      let w, h, running = false, score = 0, speed = 230, spawn = 0, dashOffset = 0, last = 0, raf = 0;
+      let best = Number(localStorage.getItem('laneRushBest') || 0); bestEl.textContent = best;
+      function resize() { const rect = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = rect.width * dpr; canvas.height = rect.height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); w = rect.width; h = rect.height; }
+      function laneX(lane) { return w * (0.27 + lane * 0.23); }
+      function car(x, y, color, isPlayer = false) {
+        const cw = Math.min(43, w * .115), ch = cw * 1.55;
+        ctx.fillStyle = '#111a'; ctx.beginPath(); ctx.ellipse(x, y + ch * .44, cw * .65, ch * .5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x-cw/2, y-ch/2, cw, ch, 9); ctx.fill();
+        ctx.fillStyle = isPlayer ? '#d9fff0' : '#d9e6ee'; ctx.beginPath(); ctx.roundRect(x-cw*.34, y-ch*.25, cw*.68, ch*.34, 5); ctx.fill();
+        ctx.fillStyle = isPlayer ? '#193f37' : '#32424e'; ctx.beginPath(); ctx.roundRect(x-cw*.32, y+ch*.16, cw*.64, ch*.22, 4); ctx.fill();
+        ctx.fillStyle = isPlayer ? '#ffe98a' : '#ffb6a8'; ctx.fillRect(x-cw*.4, y-ch*.48, cw*.22, 4); ctx.fillRect(x+cw*.18, y-ch*.48, cw*.22, 4);
+      }
+      function draw() {
+        ctx.clearRect(0,0,w,h); ctx.fillStyle='#39764f'; ctx.fillRect(0,0,w,h);
+        const roadW = w*.72, roadX=(w-roadW)/2; ctx.fillStyle='#343a40'; ctx.fillRect(roadX,0,roadW,h);
+        ctx.fillStyle='#e9d78b'; ctx.fillRect(roadX+5,0,4,h); ctx.fillRect(roadX+roadW-9,0,4,h);
+        ctx.strokeStyle='#d8dde0'; ctx.lineWidth=3; ctx.setLineDash([24,22]); ctx.lineDashOffset=-dashOffset;
+        for(let i=1;i<lanes;i++){const x=roadX+roadW*i/lanes;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();} ctx.setLineDash([]);
+        traffic.forEach(t=>car(laneX(t.lane),t.y,t.color)); car(laneX(player.lane),h-78,'#33d69f',true);
+      }
+      function end() { running=false; cancelAnimationFrame(raf); const final=Math.floor(score); if(final>best){best=final;localStorage.setItem('laneRushBest',best);bestEl.textContent=best;} document.querySelector('#title').textContent='Crash!'; document.querySelector('#message').textContent=`You scored ${final}. Ready for another run?`; document.querySelector('#start').textContent='Race again'; overlay.hidden=false; }
+      function loop(now) {
+        if(!running)return; const dt=Math.min((now-last)/1000,.04);last=now; score+=dt*10; speed=230+Math.min(score*1.1,240); spawn-=dt; dashOffset=(dashOffset+speed*dt)%46;
+        if(spawn<=0){traffic.push({lane:Math.floor(Math.random()*3),y:-75,color:['#ff6b6b','#ffd166','#73a6ff','#c792ea'][Math.floor(Math.random()*4)]});spawn=Math.max(.48,1.15-score/450);}
+        traffic.forEach(t=>t.y+=speed*dt); while(traffic.length&&traffic[0].y>h+80)traffic.shift();
+        if(traffic.some(t=>t.lane===player.lane&&t.y>h-132&&t.y<h-27)){draw();scoreEl.textContent=Math.floor(score);end();return;}
+        scoreEl.textContent=Math.floor(score);draw();raf=requestAnimationFrame(loop);
+      }
+      function start(){score=0;speed=230;spawn=.4;traffic.length=0;player.lane=1;scoreEl.textContent='0';overlay.hidden=true;running=true;last=performance.now();raf=requestAnimationFrame(loop);}
+      function move(dir){if(running)player.lane=Math.max(0,Math.min(2,player.lane+dir));}
+      document.querySelector('#start').addEventListener('click',start);
+      document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','a','d','A','D'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')move(-1);if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')move(1);if(e.key==='Enter'&&!running)start();});
+      for(const [id,dir] of [['left',-1],['right',1]]){const b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();move(dir);});}
+      canvas.addEventListener('pointerdown',e=>{if(!running)return;move(e.clientX<canvas.getBoundingClientRect().left+w/2?-1:1);});
+      new ResizeObserver(()=>{resize();draw();}).observe(canvas); resize(); draw();
+    })();
+  </script>
+</body>
+</html>
